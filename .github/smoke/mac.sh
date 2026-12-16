@@ -20,6 +20,7 @@ alive() { kill -0 "$PID" 2>/dev/null; }
 dead() { ! kill -0 "$PID" 2>/dev/null; }
 eq() { [ "$1" = "$2" ]; }
 launch() { "$BIN" > "run$1.log" 2>&1 & PID=$!; }
+menu() { for f in 0.75 0.6 0.5 0.85; do drive him right $f > /dev/null; within 2 has 101 && return 0; done; return 1; }   # some points on him are see-through
 snap() { screencapture -x "screen-$1.png" 2>/dev/null || true; }
 note() { echo "  $*"; }
 
@@ -59,15 +60,13 @@ check "he comes back out when the burrow closes" within 8 has 3
 sleep 2
 note "boop at $(drive him click)"
 check "still running after a boop" alive
-AT=$(drive him right); note "right-click at $AT"
-check "right-clicking him opens his menu" within 3 has 101
+check "right-clicking him opens his menu" menu
 snap 3-menu
 drive key 53 > /dev/null
 check "Esc closes his menu (it has the keyboard)" within 3 gone 101
-drive him right > /dev/null
-within 3 has 101; drive click 30 400 > /dev/null
+menu; drive click 30 400 > /dev/null
 check "clicking elsewhere closes his menu" within 3 gone 101
-drive him right > /dev/null; within 3 has 101
+menu
 drive key 125 125 36 > /dev/null                        # Down, Down, Return: the strawberry
 check "tossing a strawberry from the menu" within 3 eval '[ "$(count 3)" -ge 2 ]'
 snap 4-snack
@@ -78,11 +77,15 @@ if [ -x ./audiowatch ]; then
   note "audio after a boop: $HEARD"
   case $HEARD in heard) check "a boop makes a sound" true ;; no-device) echo "::warning::No audio output device on this runner; sound not checked" ;; *) check "a boop makes a sound" false ;; esac
 fi
-BEFORE=$(drive list | jq -c '[.[] | select(.layer == 3)] | max_by(.w * .h) | [.x, .y]')
-note "drag: $(drive drag)"; sleep 0.25
-AFTER=$(drive list | jq -c '[.[] | select(.layer == 3)] | max_by(.w * .h) | [.x, .y]')
-note "he was at $BEFORE, now $AFTER"
-check "dragging and flinging moves him" eval '[ "$(jq -n "($AFTER[0] - $BEFORE[0]) > 100" 2>/dev/null)" = true ]'
+pos() { drive list | jq -c '[.[] | select(.layer == 3)] | max_by(.w * .h) | [.x, .y]'; }
+MOVED=no
+for f in 0.6 0.75 0.5; do
+  BEFORE=$(pos); D=$(drive drag $f); sleep 0.25; AFTER=$(pos)
+  note "fling $D: he was at $BEFORE, now $AFTER"
+  [ "$(jq -n "($AFTER[0] - $BEFORE[0]) > 100" 2>/dev/null)" = true ] && { MOVED=yes; break; }
+  sleep 3
+done
+check "dragging and flinging moves him" eq $MOVED yes
 snap 5-thrown
 check "still running after being thrown" alive
 sleep 4
@@ -98,7 +101,7 @@ check "a second copy opens the burrow in the first" within 3 has 0
 drive den 11 120 > /dev/null; drive key 53 > /dev/null; within 3 gone 0; sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
-drive him right > /dev/null; within 3 has 101
+menu
 drive key 126 36 > /dev/null                            # Up from nothing lands on Goodbye
 check "Goodbye quits the app" within 10 dead
 check "his settings survive quitting" eq "$(ini name)" cab

@@ -16,7 +16,8 @@ public static class U {
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint f, IntPtr e);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+    public static IntPtr FindClass(string c) { return FindWindow(c, null); }   // PowerShell would turn a null title into ""
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     struct RECT { public int L, T, R, B; }
     public class Win { public string Cls; public int X, Y, W, H; public override string ToString() { return Cls + "@" + X + "," + Y + " " + W + "x" + H; } }
@@ -53,7 +54,10 @@ function Within($Secs, [scriptblock] $Test) { $end = (Get-Date).AddSeconds($Secs
 function Wins { [U]::Visible([uint32]$script:P.Id) }
 function Has($Like) { @(Wins | Where-Object { $_.Cls -like $Like }).Count -gt 0 }
 function Him { Wins | Where-Object { $_.Cls -like 'TomcooneryLayer*' } | Sort-Object { $_.W * $_.H } -Descending | Select-Object -First 1 }
-function OnHim { $w = Him; if ($w) { @([int]($w.X + $w.W / 2), [int]($w.Y + $w.H * 0.75)) } }
+function OnHim($Frac = 0.75) { $w = Him; if ($w) { @([int]($w.X + $w.W / 2), [int]($w.Y + $w.H * $Frac)) } }
+# Right-clicks him until his menu shows, trying a few points down his middle (some are see-through).
+function OpenMenu { foreach ($f in 0.75, 0.6, 0.5, 0.85) { $at = OnHim $f; if ($at) { [U]::Right($at[0], $at[1]); if (Within 2 { Has 'TomcooneryMenu' }) { return $true } } }; return $false }
+function Quit { Get-Process Tomcoonery, released -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1 }
 function Den($X, $Y) { $d = Wins | Where-Object { $_.Cls -eq 'TomcooneryBurrow' } | Select-Object -First 1; if ($d) { $k = $d.W / 400; [U]::Click([int]($d.X + ($X + .5) * $k), [int]($d.Y + ($Y + .5) * $k)) } }
 function IniValue($Key) { if (Test-Path $Ini) { (Select-String -Path $Ini -Pattern "^$Key=(.*)$" | Select-Object -First 1).Matches.Groups[1].Value } }
 function Keys([byte[]] $Vks) { foreach ($v in $Vks) { [U]::Key($v) } }
@@ -63,7 +67,8 @@ function Snap($Name) {
     $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save("screen-$Label-$Name.png"); $g.Dispose(); $bmp.Dispose()
 }
 
-Get-Process Tomcoonery -ErrorAction SilentlyContinue | Stop-Process -Force
+Quit
+Write-Host "  Run key exists: $(Test-Path $Run)"
 Remove-Item "$env:APPDATA\Tomcoonery" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty $Run -Name Tomcoonery -ErrorAction SilentlyContinue
 
@@ -95,33 +100,37 @@ Check 'he comes back out when the burrow closes' { Within 8 { Has 'TomcooneryLay
 Start-Sleep 2
 $at = OnHim; if ($at) { [U]::Click($at[0], $at[1]) }
 Check 'still running after a boop' { -not $P.HasExited }
-$at = OnHim; if ($at) { [U]::Right($at[0], $at[1]) }
-Check 'right-clicking him opens his menu' { Within 3 { Has 'TomcooneryMenu' } }
+Check 'right-clicking him opens his menu' { OpenMenu }
 Snap 3-menu
 Keys 0x1B
 Check 'Esc closes his menu (it has the keyboard)' { Within 3 { -not (Has 'TomcooneryMenu') } }
-$at = OnHim; if ($at) { [U]::Right($at[0], $at[1]) }; [void](Within 3 { Has 'TomcooneryMenu' })
+[void](OpenMenu)
 [U]::Click(30, 400)
 Check 'clicking elsewhere closes his menu' { Within 3 { -not (Has 'TomcooneryMenu') } }
-$at = OnHim; if ($at) { [U]::Right($at[0], $at[1]) }; [void](Within 3 { Has 'TomcooneryMenu' })
+[void](OpenMenu)
 Keys 0x28, 0x28, 0x0D                                  # Down, Down, Enter: the strawberry
 Check 'tossing a strawberry from the menu' { Within 3 { @(Wins | Where-Object { $_.Cls -like 'TomcooneryLayer*' }).Count -ge 2 } }
 Snap 4-snack
 Start-Sleep 9
-$before = Him; $at = OnHim
-if ($at) {
+# Pick him up and fling him up and to the right; if he does not come along, try another point on him.
+$moved = $false
+foreach ($f in 0.6, 0.75, 0.5) {
+    $before = Him; $at = OnHim $f; if (-not $at) { break }
     [U]::Move($at[0], $at[1]); Start-Sleep -Milliseconds 150; [U]::Down(); Start-Sleep -Milliseconds 50
     $x = $at[0]; $y = $at[1]
-    for ($i = 0; $i -lt 24; $i++) { $x += 14; $y -= 9; [U]::Move($x, $y); Start-Sleep -Milliseconds 16 }
+    for ($i = 0; $i -lt 24; $i++) { $x += 14; $y -= 9; [U]::Move($x, $y); Start-Sleep -Milliseconds 16; if ($i -eq 12) { $mid = Him } }
     [U]::Up()
+    Start-Sleep -Milliseconds 250; $after = Him
+    Write-Host "  fling from $($at -join ','): he was at $before, mid-drag $mid, now $after"
+    if ($before -and $after -and ($after.X - $before.X) -gt 100) { $moved = $true; break }
+    Start-Sleep 3
 }
-Start-Sleep -Milliseconds 250; $after = Him
-Write-Host "  he was at $before, now $after"
-Check 'dragging and flinging moves him' { $before -and $after -and ($after.X - $before.X) -gt 100 }
+Check 'dragging and flinging moves him' { $moved }
 Snap 5-thrown
 Check 'still running after being thrown' { -not $P.HasExited }
 Start-Sleep 4
-$msg = [U]::FindWindow('TomcooneryMsg', $null)
+$msg = [U]::FindClass('TomcooneryMsg')
+Write-Host "  message window: $msg"
 [void][U]::PostMessage($msg, 0x8001, [IntPtr]1, [IntPtr]0x0202)  # the tray icon, clicked
 Check 'clicking the tray icon opens the burrow' { Within 3 { Has 'TomcooneryBurrow' } }
 Den 11 120; Keys 0x1B                                 # a click on the earth gives it the keyboard
@@ -133,12 +142,12 @@ Den 11 120; Keys 0x1B                                 # a click on the earth giv
 [void](Within 3 { -not (Has 'TomcooneryBurrow') }); Start-Sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
-$at = OnHim; if ($at) { [U]::Right($at[0], $at[1]) }; [void](Within 3 { Has 'TomcooneryMenu' })
+[void](OpenMenu)
 Keys 0x26, 0x0D                                        # Up from nothing lands on Goodbye
 Check 'Goodbye quits the app' { Within 10 { $P.HasExited } }
 Check 'his settings survive quitting' { (IniValue name) -eq 'cab' }
 
-Get-Process Tomcoonery -ErrorAction SilentlyContinue | Stop-Process -Force
+Quit
 $Results | ForEach-Object { "{0}`t{1}" -f $(if ($_.Ok) { 'PASS' } else { 'FAIL' }), $_.Name } | Set-Content "results-$Label.txt"
 $fails = @($Results | Where-Object { -not $_.Ok }).Count
 Write-Host "$Label`: $($Results.Count - $fails) passed, $fails failed"

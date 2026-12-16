@@ -15,7 +15,7 @@ function windows() {
 function ours() { return windows().filter(function (w) { return w.owner == 'Tomcoonery'; }); }
 function find(layer) { return ours().filter(function (w) { return w.layer == layer; })[0]; }
 function biggest(layer) { return ours().filter(function (w) { return w.layer == layer; }).sort(function (a, b) { return b.w * b.h - a.w * a.h; })[0]; }
-function on(w) { return { x: w.x + w.w / 2, y: w.y + w.h * 0.75 }; }     // his body, below the head
+function on(w, f) { return { x: w.x + w.w / 2, y: w.y + w.h * (f || 0.75) }; }     // his body, below the head
 
 function post(e) { $.CGEventPost($.kCGHIDEventTap, e); }
 function mouse(type, p, button) { post($.CGEventCreateMouseEvent(null, type, p, button || 0)); }
@@ -38,11 +38,11 @@ function run(argv) {
   case 'key': for (var i = 0; i < n.length; i++) key(n[i]); return 'ok';
   case 'him': {                                     // click | right on him, found right now
     var w = biggest(3); if (!w) return 'missing';
-    var p = on(w); if (argv[1] == 'right') right(p); else click(p); return pt(p);
+    var p = on(w, Number(argv[2]) || 0); if (argv[1] == 'right') right(p); else click(p); return pt(p);
   }
   case 'drag': {                                    // pick him up and fling him up and to the right
     var w = biggest(3); if (!w) return 'missing';
-    var p = on(w), s = pt(p);
+    var p = on(w, Number(argv[1]) || 0), s = pt(p);
     mouse($.kCGEventMouseMoved, p); delay(0.15); mouse($.kCGEventLeftMouseDown, p); delay(0.05);
     for (var i = 0; i < 24; i++) { p = { x: p.x + 14, y: p.y - 9 }; mouse($.kCGEventLeftMouseDragged, p); delay(0.016); }
     mouse($.kCGEventLeftMouseUp, p);
