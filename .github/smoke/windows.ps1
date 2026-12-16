@@ -137,9 +137,10 @@ Check 'still running after being thrown' { -not $P.HasExited }
 # A window from another process at (250, 300), 600 x 300. Its top edge is a ledge.
 $form = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "ledge"; $f.StartPosition = "Manual"; ' +
         '$f.Left = 250; $f.Top = 300; $f.Width = 600; $f.Height = 300; [Windows.Forms.Application]::Run($f)'
-$LP = Start-Process powershell -ArgumentList '-NoProfile', '-Command', $form -PassThru
+$LP = Start-Process powershell -ArgumentList '-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($form)) -PassThru   # no quoting to lose
 [void](Within 15 { [U]::FindTitle('ledge') -ne [IntPtr]::Zero }); Start-Sleep 2
 $lw = [U]::FindTitle('ledge')
+Write-Host "::notice::$Label`: window to stand on: $lw, top $([U]::FrameTop($lw))"
 function Feet { $w = Him; if ($w) { $w.Y + $w.H } else { -1 } }
 function Near($Top) { [math]::Abs((Feet) - $Top) -le 14 }
 $top = [U]::FrameTop($lw)
