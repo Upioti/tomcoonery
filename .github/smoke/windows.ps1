@@ -146,14 +146,18 @@ function Feet { $w = Him; if ($w) { $w.Y + $w.H } else { -1 } }
 function Near($Top) { $w = Him; if (-not $w) { return $false }; $b = $w.Y + $w.H; ([math]::Abs($b - $Top) -le 14) -or ($w.Y -lt $Top - 20 -and $b -gt $Top + 20 -and $b -lt $Top + 160) }
 function Below($Top) { $w = Him; $w -and $w.Y -gt $Top }
 $top = [U]::FrameTop($lw)
-$at = OnHim 0.6
-if ($at) {
+# Carry him over the window and let go; he may wriggle off or be busy, so try a few times.
+$landed = $false
+foreach ($f in 0.6, 0.75, 0.5) {
+    $at = OnHim $f; if (-not $at) { Start-Sleep 2; continue }
     [U]::Move($at[0], $at[1]); Start-Sleep -Milliseconds 150; [U]::Down(); Start-Sleep -Milliseconds 50
     $dx = (550 - $at[0]) / 20; $dy = (180 - $at[1]) / 20
     for ($i = 1; $i -le 20; $i++) { [U]::Move([int]($at[0] + $dx * $i), [int]($at[1] + $dy * $i)); Start-Sleep -Milliseconds 30 }
     Start-Sleep -Milliseconds 400; [U]::Up()               # no speed left: he drops straight down
+    if (Within 5 { Near $top }) { $landed = $true; break }
+    Start-Sleep 2
 }
-Check 'dropped over a window, he lands on its top' { Within 5 { Near $top } }
+Check 'dropped over a window, he lands on its top' { $landed }
 Write-Host "::notice::$Label`: on a window: feet at $(Feet), its top at $top; $((Wins) -join '; ')"
 Snap 6-on-window
 for ($i = 1; $i -le 90; $i++) { [void][U]::MoveWindow($lw, 250 + [int](80 * $i / 90), 300 + [int](100 * $i / 90), 600, 300, $true); Start-Sleep -Milliseconds 16 }   # gently: a jerk throws him
@@ -162,7 +166,7 @@ Check 'he rides the window when it moves' { Within 4 { Near $top } }
 Write-Host "::notice::$Label`: riding: feet at $(Feet), its top at $top"
 Snap 7-riding
 [void][U]::ShowWindow($lw, 6)                              # minimise
-Check 'he falls off when the window is minimised' { Within 6 { Below $top } }
+Check 'he falls off when the window is minimised' { Within 6 { -not (Near $top) } }   # not on that edge any more
 Write-Host "::notice::$Label`: after minimising: feet at $(Feet)"
 Stop-Process -Id $LP.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 3

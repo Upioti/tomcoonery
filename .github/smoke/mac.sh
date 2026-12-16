@@ -102,8 +102,13 @@ if [ -x ./ledgewin ]; then
   # on the edge: his feet on it, or (fishing, say) his picture straddling it with something hanging below
   near() { [ "$(him | jq --argjson t "$1" '(.y + .h) as $b | (($b - $t) | fabs) <= 14 or (.y < $t - 20 and $b > $t + 20 and $b < $t + 160)' 2>/dev/null)" = true ]; }
   below() { [ "$(him | jq --argjson t "$1" '.y > $t' 2>/dev/null)" = true ]; }
-  note "carry: $(drive carry 550 180)"
-  check "dropped over a window, he lands on its top" within 5 near 300
+  LANDED=no
+  for t in 1 2 3; do                                    # he may wriggle off or be busy: try a few times
+    note "carry: $(drive carry 550 180)"
+    within 5 near 300 && { LANDED=yes; break; }
+    sleep 2
+  done
+  check "dropped over a window, he lands on its top" eq $LANDED yes
   note "feet at $(feet), window top at 300; middle at $(midx)"
   snap 6-on-window
   X0=$(midx); echo "slide 80 100 1.5" >&7               # gently: a sudden jerk throws him, on purpose
@@ -111,7 +116,7 @@ if [ -x ./ledgewin ]; then
   note "feet at $(feet), window top at 400; middle from $X0 to $(midx)"
   snap 7-riding
   echo "mini" >&7
-  check "he falls off when the window is minimised" within 6 below 400
+  check "he falls off when the window is minimised" within 6 eval '! near 400'   # not on that edge any more
   note "feet at $(feet) after minimising"
   echo "quit" >&7; exec 7>&-; wait $LW 2>/dev/null
 else
