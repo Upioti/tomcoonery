@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build Tomcoonery.app
         shell: bash
         run: |
@@ -32,7 +32,7 @@ jobs:
       - name: Package
         if: always()
         run: ditto -c -k --keepParent Tomcoonery.app Tomcoonery-mac.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: Tomcoonery-${{ matrix.os }}
@@ -42,8 +42,9 @@ jobs:
 
   windows-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install MinGW-w64
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
       - name: Build Tomcoonery.exe (same flags as build.bat)
@@ -54,7 +55,7 @@ jobs:
             -fno-asynchronous-unwind-tables -fno-ident -Wall -Wextra -mwindows -municode -s \
             src/win32.c src/app.c src/den.c src/menu.c src/pet.c src/acts.c src/rig.c src/art.c src/gfx.c src/font.c src/words.c src/save.c src/synth.c build/res.o \
             -o Tomcoonery.exe -ldwmapi -lshcore -lwinmm -lole32 -lshell32 -luuid
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Tomcoonery-windows
           path: Tomcoonery.exe
@@ -64,8 +65,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
           name: Tomcoonery-windows
       - name: Fetch the released build to compare against
@@ -97,7 +98,7 @@ jobs:
           $relPassed = @($rel.Values | Where-Object { $_ -eq 'PASS' }).Count
           Write-Host "::notice::Windows: this build $passed/$($this.Count) passed; released build $relPassed/$($rel.Count). Failed here: $(($this.Keys | Where-Object { $this[$_] -ne 'PASS' }) -join ' | '). Failed on the released build: $(($rel.Keys | Where-Object { $rel[$_] -ne 'PASS' }) -join ' | ')"
           if ($bad) { exit 1 }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: windows-smoke
