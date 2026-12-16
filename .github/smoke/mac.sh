@@ -36,7 +36,7 @@ launch 1
 check "first launch opens the burrow by itself" within 10 has 0
 check "first launch is still running" alive
 check "settings are saved, with the burrow seen" eq "$(ini burrow)" 1
-note "menu bar: $(drive bar)"
+echo "::notice::macOS $(sw_vers -productVersion) $(uname -m), menu bar windows: $(drive bar | jq -c '[.[] | "\(.owner) \(.layer) \(.x),\(.y) \(.w)x\(.h)"]' | tr -d '"')"
 note "ours: $(drive list)"
 snap 1-burrow
 check "menu bar icon is there" within 2 eval '[ "$(drive status find)" != missing ]'
