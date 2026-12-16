@@ -5,6 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# a newer push makes older runs of the same branch pointless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   mac:
     # Apple silicon and Intel: the app is one universal binary, so each runs its own half.
