@@ -14,10 +14,14 @@
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
+// MacTypes.h, which Cocoa brings in, already has an enum constant called
+// outline. The shared drawing function of that name is not used here.
+#define outline gfx_outline_unused
 #include "plat.h"
 #include "sound.h"
 #include "save.h"
 #include "words.h"
+#undef outline
 
 #define SHOW_BURROW @"io.github.dani-uiu.tomcoonery.show-burrow"
 
@@ -345,10 +349,8 @@ static NSStatusItem *status;
 
 // Pixel art for the menu bar, drawn at two device pixels per art pixel.
 static NSImage *tiny_icon(void) {
-    static u32 px[18 * 18]; Canvas c = { 18, 18, px }; Pal pal; Look look = save.look;
-    rig_palette(&pal, &look); clear(&c);
-    int w, h; sprite_size(ART_TINY, &w, &h);
-    sprite(&c, ART_TINY, (18 - w) / 2, 18 - h - 2, &pal, false); outline(&c, INK);
+    static u32 px[18 * 18]; Canvas c = { 18, 18, px };
+    app_tray_picture(&c);
     CGImageRef img = image_of(px, 18, 18, 2);
     NSImage *im = [[[NSImage alloc] initWithCGImage:img size:NSMakeSize(18, 18)] autorelease];
     CGImageRelease(img);

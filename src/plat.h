@@ -70,5 +70,6 @@ void app_end(void);
 bool app_running(void);
 void app_tray_click(void);
 void app_tray_menu(void);
+void app_tray_picture(Canvas *c);               // a tiny raccoon, for a tray that has no icon file
 void app_desktop_changed(void);
 void app_save(void);

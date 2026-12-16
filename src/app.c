@@ -200,6 +200,12 @@ void app_den_closed(void) { pet_come_back(&pet, &world); }
 void app_den_opened(void) { if (!pet.hidden && pet.act != A_HOLE_IN) pet_go_home(&pet); }
 
 void app_tray_click(void) { den_open(); }
+void app_tray_picture(Canvas *c) {
+    Pal pal; Look look = save.look; int w, h;
+    rig_palette(&pal, &look); clear(c);
+    sprite_size(ART_TINY, &w, &h);
+    sprite(c, ART_TINY, (c->w - w) / 2, c->h - h - 2, &pal, false); outline(c, INK);
+}
 void app_tray_menu(void) { menu(); }
 void app_desktop_changed(void) { look_around(); }
 void app_save(void) { save_write(); }
