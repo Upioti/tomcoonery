@@ -13,4 +13,4 @@ enum {
 
 extern int lang;                       // 0 English, 1 Spanish
 const char *tr(int id);
-int lang_guess(void);
+int lang_guess(void);                  // 1 if the system speaks Spanish; provided by the platform

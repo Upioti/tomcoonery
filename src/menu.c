@@ -4,8 +4,7 @@
 #include "menu.h"
 #include "pet.h"
 #include "words.h"
-#include <windowsx.h>
-#include <shellscalingapi.h>
+#include "plat.h"
 #include <math.h>
 
 #define PAPER  0xFFF6EBD3u
@@ -22,7 +21,7 @@
 enum { PAD = 5, ICON = 12, ROW = 13, CLOTH = 17, MAXW = 220, MAXH = 220, SHOW = 21 };
 typedef struct { int id; Box r; } Spot;
 
-static HWND win; static HDC dc; static HBITMAP bmp; static u32 *bits; static int bw, bh;
+static PlatWin *win;
 static Canvas cv; static int W, H, k = 2, wx, wy, ox, oy;
 static MenuInfo info; static Pal pal;
 static Spot spot[8]; static int nspot, hot = -1;
@@ -210,17 +209,7 @@ static void compose(void) {
 
 static int height_needed(void) { return TOP + 4 + (ROW + 1) + 11 + CLOTH + 1 + ROW * 2 + 5 + ROW + 4 + 3 + 3; }
 
-static void present(void) {
-    int w = W * k, h = H * k;
-    for (int y = 0; y < h; y++) {
-        const u32 *src = cv.px + (y / k) * cv.w;
-        u32 *dst = bits + y * bw;
-        for (int x = 0; x < w; x++) dst[x] = src[x / k];      // colours are opaque, the shadow is black: both premultiplied already
-    }
-    POINT at = { wx, wy }, zero = { 0, 0 }; SIZE sz = { w, h };
-    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(win, 0, &at, &sz, dc, &zero, 0, &bf, ULW_ALPHA);
-}
+static void present(void) { pw_show(win, &cv, (Box){ 0, 0, W, H }, k, wx, wy); }
 
 static int spot_at(int x, int y) { for (int i = 0; i < nspot; i++) if (in(spot[i].r, x, y)) return i; return -1; }
 
@@ -230,44 +219,40 @@ static void choose(int id) {
     app_menu(id, ox, oy);
 }
 
-static LRESULT CALLBACK menu_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
-    int x = GET_X_LPARAM(lp) / k, y = GET_Y_LPARAM(lp) / k;
-    switch (m) {
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) menu_close(); return 0;
-    case WM_MOUSEMOVE: {
-        TRACKMOUSEEVENT te = { sizeof te, TME_LEAVE, h, 0 }; TrackMouseEvent(&te);
+static int menu_input(PlatWin *w, const PlatEvent *e) {
+    (void)w;
+    int x = (int)floorf(e->x / k), y = (int)floorf(e->y / k);
+    switch (e->type) {
+    case EV_UNFOCUS: menu_close(); break;
+    case EV_MOVE: {
         int s = spot_at(x, y);
         if (s != hot && !(s < 0 && key_nav)) { hot = s; key_nav = false; }
-        return 0;
+        break;
     }
-    case WM_MOUSELEAVE: if (!key_nav) hot = -1; return 0;
-    case WM_LBUTTONUP: case WM_RBUTTONUP: { int s = spot_at(x, y); if (s >= 0) { hot = s; choose(spot[s].id); } return 0; }
-    case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { menu_close(); return 0; }
-        if (wp == VK_DOWN || wp == VK_UP || wp == VK_TAB || wp == VK_LEFT || wp == VK_RIGHT) {
-            int d = (wp == VK_UP || wp == VK_LEFT || (wp == VK_TAB && GetKeyState(VK_SHIFT) < 0)) ? -1 : 1;
+    case EV_LEAVE: if (!key_nav) hot = -1; break;
+    case EV_UP: case EV_RUP: { int s = spot_at(x, y); if (s >= 0) { hot = s; choose(spot[s].id); } break; }
+    case EV_KEY:
+        if (e->key == KEY_ESC) { menu_close(); break; }
+        if (e->key == KEY_DOWN || e->key == KEY_UP || e->key == KEY_TAB || e->key == KEY_BACKTAB || e->key == KEY_LEFT || e->key == KEY_RIGHT) {
+            int d = (e->key == KEY_UP || e->key == KEY_LEFT || e->key == KEY_BACKTAB) ? -1 : 1;
             hot = hot < 0 ? (d > 0 ? 0 : nspot - 1) : (hot + d + nspot) % nspot; key_nav = true;
-            return 0;
+            break;
         }
-        if ((wp == VK_RETURN || wp == VK_SPACE) && hot >= 0) choose(spot[hot].id);
-        return 0;
-    case WM_SETCURSOR: SetCursor(LoadCursor(0, hot >= 0 && !key_nav ? IDC_HAND : IDC_ARROW)); return TRUE;
+        if ((e->key == KEY_ENTER || e->key == KEY_SPACE) && hot >= 0) choose(spot[hot].id);
+        break;
+    case EV_CURSOR: return hot >= 0 && !key_nav ? CUR_HAND : CUR_ARROW;
     }
-    return DefWindowProcW(h, m, wp, lp);
+    return 0;
 }
 
 // ---- public ----------------------------------------------------------------
 
-void menu_init(HINSTANCE inst) {
-    WNDCLASSW wc = { .lpfnWndProc = menu_proc, .hInstance = inst, .lpszClassName = L"TomcooneryMenu", .hCursor = LoadCursor(0, IDC_ARROW) };
-    RegisterClassW(&wc);
-    win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, 0, 0, inst, 0);
-    dc = CreateCompatibleDC(0);
+void menu_init(void) {
+    win = pw_new(PW_MENU, menu_input, "");
     cv = canvas_new(MAXW, MAXH);
 }
-bool menu_is_open(void) { return IsWindowVisible(win); }
-bool menu_owns(HWND h) { return h && h == win; }
-void menu_close(void) { if (IsWindowVisible(win)) ShowWindow(win, SW_HIDE); hot = -1; }
+bool menu_is_open(void) { return pw_visible(win); }
+void menu_close(void) { if (pw_visible(win)) pw_hide(win); hot = -1; }
 
 void menu_open(int x, int y, const MenuInfo *mi) {
     info = *mi; rig_palette(&pal, &info.look); ox = x; oy = y;
@@ -279,35 +264,26 @@ void menu_open(int x, int y, const MenuInfo *mi) {
         int top = bounds(&pup).y0;
         line_y = top0 + SHOW; TOP = line_y - top + 1;
     }
-    POINT pt = { x, y }; UINT dx = 96, dy = 96;
-    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
-    k = (int)lroundf(2 * dx / 96.f); if (k < 2) k = 2;
+    k = (int)lroundf(2 * plat_scale_at((float)x, (float)y)); if (k < 2) k = 2;
     W = width_needed() + 2; H = height_needed();
     cv.w = W; cv.h = H;
     int w = W * k, h = H * k;
-    if (w > bw || h > bh || !bmp) {
-        if (bmp) DeleteObject(bmp);
-        BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { { 0 } } };
-        bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
-        SelectObject(dc, bmp); bw = w; bh = h;
-    }
-    MONITORINFO mo = { sizeof mo }; GetMonitorInfoW(mon, &mo); RECT wa = mo.rcWork;
+    Area wa = plat_work_at((float)x, (float)y);
     wx = x + 2; wy = y - TOP * k + 2;                               // the card's corner sits at the pointer
-    if (wx + w > wa.right) wx = x - w + 2 * k;
-    if (wy + h > wa.bottom) wy = y - h;
-    if (wx < wa.left) wx = wa.left;
-    if (wy < wa.top) wy = wa.top;
-    age = 0; knob = info.sound; hot = -1; key_nav = false; blink_t = 2 + (GetTickCount() % 300) / 100.f;
+    if (wx + w > wa.x1) wx = x - w + 2 * k;
+    if (wy + h > wa.y1) wy = y - h;
+    if (wx < wa.x0) wx = (int)wa.x0;
+    if (wy < wa.y0) wy = (int)wa.y0;
+    age = 0; knob = info.sound; hot = -1; key_nav = false; blink_t = 2 + (plat_ms() % 300) / 100.f;
     compose(); present();
-    ShowWindow(win, SW_SHOW); SetForegroundWindow(win); SetFocus(win);
+    pw_focus(win);
 }
 
 void menu_tick(float dt) {
-    if (!IsWindowVisible(win)) return;
+    if (!pw_visible(win)) return;
     age += dt;
-    if (age > .4f && GetForegroundWindow() != win) { menu_close(); return; }   // clicked somewhere else
+    if (age > .4f && !pw_focused(win)) { menu_close(); return; }   // clicked somewhere else
     knob += ((info.sound ? 1 : 0) - knob) * fminf(1, dt * 18);
-    if ((blink_t -= dt) < 0) blink_t = 2.5f + (GetTickCount() % 400) / 100.f;
+    if ((blink_t -= dt) < 0) blink_t = 2.5f + (plat_ms() % 400) / 100.f;
     compose(); present();
 }

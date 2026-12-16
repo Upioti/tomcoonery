@@ -1,0 +1,76 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Tomcoonery.app
+        shell: bash
+        run: |
+          set -o pipefail
+          ./build-mac.sh 2>&1 | tee build.log
+      - name: Report compiler messages
+        if: always()
+        shell: bash
+        run: |
+          grep -E ': (error|warning): ' build.log | sort -u | head -40 |
+            sed -E 's/^([^:]+):([0-9]+):([0-9]+): (error|warning): (.*)$/::\4 file=\1,line=\2,col=\3::\5/' || true
+      - name: Launch it and look for him
+        shell: bash
+        run: |
+          lipo -info Tomcoonery.app/Contents/MacOS/Tomcoonery
+          codesign --verify --verbose Tomcoonery.app
+          ./Tomcoonery.app/Contents/MacOS/Tomcoonery > run.log 2>&1 &
+          PID=$!
+          sleep 12
+          if ! kill -0 $PID 2>/dev/null; then echo "::error::Tomcoonery exited early"; cat run.log; exit 1; fi
+          WINDOWS=$(osascript -l JavaScript -e '
+            ObjC.import("CoreGraphics");
+            var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
+            var out = [];
+            for (var i = 0; i < list.count; i++) {
+              var d = list.objectAtIndex(i);
+              if (ObjC.unwrap(d.objectForKey("kCGWindowOwnerName")) != "Tomcoonery") continue;
+              var b = d.objectForKey("kCGWindowBounds");
+              out.push("layer " + ObjC.unwrap(d.objectForKey("kCGWindowLayer")) + " at " + ObjC.unwrap(b.objectForKey("X")) + "," + ObjC.unwrap(b.objectForKey("Y")) +
+                       " size " + ObjC.unwrap(b.objectForKey("Width")) + "x" + ObjC.unwrap(b.objectForKey("Height")));
+            }
+            out.join("; ")' 2>&1 || true)
+          echo "::notice::Tomcoonery windows on screen: ${WINDOWS:-none}"
+          echo "::notice::Saved settings: $(tr '\n' ' ' < "$HOME/Library/Application Support/Tomcoonery/raccoon.ini" 2>/dev/null | cut -c1-200)"
+          screencapture -x screen.png || true
+          kill $PID
+          if [ -s run.log ]; then echo "::warning::Console output: $(head -c 400 run.log | tr '\n' ' ')"; fi
+      - name: Package
+        run: ditto -c -k --keepParent Tomcoonery.app Tomcoonery-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tomcoonery-mac
+          path: |
+            Tomcoonery-mac.zip
+            screen.png
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: Build Tomcoonery.exe (same flags as build.bat)
+        run: |
+          mkdir -p build
+          x86_64-w64-mingw32-windres src/tomcoonery.rc -O coff -o build/res.o
+          x86_64-w64-mingw32-gcc -std=c11 -Os -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -Wno-missing-field-initializers -flto=auto \
+            -fno-asynchronous-unwind-tables -fno-ident -Wall -Wextra -mwindows -municode -s \
+            src/win32.c src/app.c src/den.c src/menu.c src/pet.c src/acts.c src/rig.c src/art.c src/gfx.c src/font.c src/words.c src/save.c src/synth.c build/res.o \
+            -o Tomcoonery.exe -ldwmapi -lshcore -lwinmm -lole32 -lshell32 -luuid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tomcoonery-windows
+          path: Tomcoonery.exe

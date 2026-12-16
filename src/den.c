@@ -2,8 +2,7 @@
 #include "pet.h"
 #include "save.h"
 #include "words.h"
-#include <windowsx.h>
-#include <shellscalingapi.h>
+#include "plat.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,13 +15,13 @@ typedef struct { Box r; int kind, idx; } Spot;
 static const Box closet = { 16, 44, 142, 172 }, living = { 150, 52, 254, 172 }, stash = { 262, 44, 388, 172 };
 static const Box shelf = { 16, 180, 388, 214 }, shop = { 16, 222, 388, 266 };
 
-static HWND win; static HDC dc; static HBITMAP bmp; static u32 *bits;
+static PlatWin *win;
 static int k = 3;                                        // screen pixels per art pixel
 static Canvas scene, back;
 static Spot spot[96]; static int nspot, hot = -1, focus = -1;
 static Pet tenant; static World room;
 static float open_in = -1, clock, changed_t;
-static bool editing, dragging_win, dragging_pet, pressed; static POINT drag_from; static RECT win_from;
+static bool editing, dragging_win, dragging_pet, pressed; static float drag_fx, drag_fy; static int win_fx, win_fy;
 static char edit[40]; static float caret;
 static float mx = -1, my = -1, lmx, lmy;
 static bool autostart;
@@ -184,7 +183,7 @@ static void nobody(void) {}
 static bool no_windows(intptr_t id, Area *o) { (void)id; (void)o; return false; }
 
 static void tenant_reset(void) {
-    pet_init(&tenant, 1, GetTickCount() | 1);
+    pet_init(&tenant, 1, plat_ms() | 1);
     tenant.sfx = tenant_noise; tenant.got = nothing; tenant.got_hat = nothing; tenant.summon = nobody;
     tenant.look = save.look; tenant.mischief = CALM; tenant.cotton = save.cotton;
     tenant.loot_cool = 1e9f; tenant.rare_t = 1e9f;
@@ -348,15 +347,8 @@ static void compose(void) {
 }
 
 static void present(void) {
-    int w = W * k, h = H * k;
-    for (int y = 0; y < h; y++) {
-        const u32 *src = scene.px + (y / k) * W; u32 *dst = bits + y * w;
-        for (int x = 0; x < w; x++) dst[x] = src[x / k];
-    }
-    RECT r; GetWindowRect(win, &r);
-    POINT at = { r.left, r.top }, zero = { 0, 0 }; SIZE sz = { w, h };
-    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(win, 0, &at, &sz, dc, &zero, 0, &bf, ULW_ALPHA);
+    int x, y; pw_pos(win, &x, &y);
+    pw_show(win, &scene, (Box){ 0, 0, W, H }, k, x, y);
 }
 
 // ---- doing things -----------------------------------------------------------
@@ -365,8 +357,7 @@ static void react(void) { tenant.look = save.look; if (!tenant.hidden && tenant.
 static void close_den(void) {
     if (!win) return;
     if (editing) { editing = false; if (*edit) snprintf(save.name, sizeof save.name, "%s", edit); app_settings_changed(); }
-    DestroyWindow(win); win = 0;
-    if (bmp) { DeleteObject(bmp); bmp = 0; }
+    pw_free(win); win = 0;
     save_write(); app_den_closed();
 }
 static void activate(Spot *s) {
@@ -408,92 +399,76 @@ static void type_char(unsigned ch) {
     if (n + l < sizeof edit) { memcpy(edit + n, u, l); edit[n + l] = 0; }
 }
 
-static LRESULT CALLBACK den_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
-    float x = GET_X_LPARAM(lp) / (float)k, y = GET_Y_LPARAM(lp) / (float)k;
-    switch (m) {
-    case WM_MOUSEMOVE: {
+static int den_input(PlatWin *h, const PlatEvent *e) {
+    float x = e->x / (float)k, y = e->y / (float)k;
+    switch (e->type) {
+    case EV_MOVE: {
         mx = x; my = y;
-        TRACKMOUSEEVENT te = { sizeof te, TME_LEAVE, h, 0 }; TrackMouseEvent(&te);
         if (dragging_win) {
-            POINT p; GetCursorPos(&p);
-            SetWindowPos(h, 0, win_from.left + p.x - drag_from.x, win_from.top + p.y - drag_from.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            float px, py; plat_cursor(&px, &py);
+            pw_move(h, win_fx + (int)lroundf(px - drag_fx), win_fy + (int)lroundf(py - drag_fy));
         } else if (pressed && !dragging_pet && on_tenant(lmx, lmy) && (fabsf(x - lmx) > 2 || fabsf(y - lmy) > 2)) {
             room.cx = x; room.cy = y; pet_grab(&tenant, &room); dragging_pet = tenant.act == A_HELD;
         }
         int was = hot; hot = dragging_pet ? -1 : spot_at(x, y);
         if (hot != was && hot >= 0) focus = -1;
-        return 0;
+        break;
     }
-    case WM_MOUSELEAVE: mx = my = -1; hot = -1; return 0;
-    case WM_LBUTTONDOWN:
-        SetCapture(h); pressed = true; lmx = x; lmy = y;
+    case EV_LEAVE: mx = my = -1; hot = -1; break;
+    case EV_DOWN:
+        pressed = true; lmx = x; lmy = y;
         if (editing && (hot < 0 || spot[hot].kind != K_NAME)) type_char('\r');
-        if (spot_at(x, y) < 0 && !on_tenant(x, y)) { dragging_win = true; GetCursorPos(&drag_from); GetWindowRect(h, &win_from); }
-        return 0;
-    case WM_LBUTTONUP: {
-        ReleaseCapture();
+        if (spot_at(x, y) < 0 && !on_tenant(x, y)) { dragging_win = true; plat_cursor(&drag_fx, &drag_fy); pw_pos(h, &win_fx, &win_fy); }
+        break;
+    case EV_UP: {
         bool was_pressed = pressed; pressed = false;
-        if (dragging_win) { dragging_win = false; return 0; }
-        if (dragging_pet) { dragging_pet = false; pet_release(&tenant, &room, 0, 0, true); return 0; }
-        if (!was_pressed) return 0;
+        if (dragging_win) { dragging_win = false; break; }
+        if (dragging_pet) { dragging_pet = false; pet_release(&tenant, &room, 0, 0, true); break; }
+        if (!was_pressed) break;
         int s = spot_at(x, y);
         if (s >= 0 && s == spot_at(lmx, lmy)) activate(&spot[s]);
         else if (on_tenant(x, y)) { room.cx = x; room.cy = y; pet_press(&tenant, &room); if (tenant.act == A_BOOP) app_sound(SFX_BOOP); }
-        return 0;
+        break;
     }
-    case WM_CHAR: if (editing) type_char((unsigned)wp); return 0;
-    case WM_KEYDOWN:
-        if (editing) return 0;
-        if (wp == VK_ESCAPE) { close_den(); return 0; }
-        if (wp == VK_TAB || wp == VK_RIGHT || wp == VK_DOWN || wp == VK_LEFT || wp == VK_UP) {
-            int d = (wp == VK_LEFT || wp == VK_UP || (wp == VK_TAB && GetKeyState(VK_SHIFT) < 0)) ? -1 : 1;
+    case EV_CHAR: if (editing) type_char(e->ch); break;
+    case EV_KEY:
+        if (editing) break;
+        if (e->key == KEY_ESC) { close_den(); break; }
+        if (e->key == KEY_TAB || e->key == KEY_BACKTAB || e->key == KEY_RIGHT || e->key == KEY_DOWN || e->key == KEY_LEFT || e->key == KEY_UP) {
+            int d = (e->key == KEY_LEFT || e->key == KEY_UP || e->key == KEY_BACKTAB) ? -1 : 1;
             focus = (focus < 0 ? (d > 0 ? -1 : 0) : focus) + d; if (focus < 0) focus = nspot - 1; if (focus >= nspot) focus = 0;
-            hot = -1; return 0;
+            hot = -1; break;
         }
-        if ((wp == VK_RETURN || wp == VK_SPACE) && focus >= 0 && focus < nspot) activate(&spot[focus]);
-        return 0;
-    case WM_SETCURSOR: SetCursor(LoadCursor(0, hot >= 0 || on_tenant(mx, my) ? IDC_HAND : IDC_ARROW)); return TRUE;
-    case WM_CLOSE: close_den(); return 0;
-    case WM_DPICHANGED: return 0;
+        if ((e->key == KEY_ENTER || e->key == KEY_SPACE) && focus >= 0 && focus < nspot) activate(&spot[focus]);
+        break;
+    case EV_CURSOR: return hot >= 0 || on_tenant(mx, my) ? CUR_HAND : CUR_ARROW;
+    case EV_CLOSE: close_den(); break;
     }
-    return DefWindowProcW(h, m, wp, lp);
+    return 0;
 }
 
 // ---- public -------------------------------------------------------------------
 
-static HINSTANCE hinst;
-void den_init(HINSTANCE inst) {
-    hinst = inst;
-    WNDCLASSW wc = { .lpfnWndProc = den_proc, .hInstance = inst, .lpszClassName = L"TomcooneryBurrow", .hCursor = LoadCursor(0, IDC_ARROW),
-                     .hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)) };
-    RegisterClassW(&wc);
+void den_init(void) {
     scene = canvas_new(W, H); back = canvas_new(W, H);
 }
 bool den_is_open(void) { return win != 0; }
-bool den_owns(HWND h) { return h && h == win; }
 void den_open_later(float secs) { open_in = secs; }
 
 void den_open(void) {
     open_in = -1;
-    if (win) { SetForegroundWindow(win); return; }
-    POINT c; GetCursorPos(&c);
-    HMONITOR mon = MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(mon, &mi);
-    RECT wa = mi.rcWork; int ww = wa.right - wa.left, wh = wa.bottom - wa.top;
+    if (win) { pw_focus(win); return; }
+    float cx, cy; plat_cursor(&cx, &cy);
+    Area wa = plat_work_at(cx, cy); int ww = (int)(wa.x1 - wa.x0), wh = (int)(wa.y1 - wa.y0);
     k = 1; while ((k + 1) * W <= ww * 9 / 10 && (k + 1) * H <= wh * 9 / 10) k++;
     int w = W * k, h = H * k;
     autostart = autostart_get();
     build_back(); tenant_reset();
-    wchar_t title[80]; MultiByteToWideChar(CP_UTF8, 0, save.name, -1, title, 80);
-    win = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, L"TomcooneryBurrow", title, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
-                          wa.left + (ww - w) / 2, wa.top + (wh - h) / 2, w, h, 0, 0, hinst, 0);
-    dc = CreateCompatibleDC(0);
-    BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { { 0 } } };
-    bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
-    SelectObject(dc, bmp);
+    win = pw_new(PW_DEN, den_input, save.name);
     hot = focus = -1; editing = false;
-    compose(); present();
-    ShowWindow(win, SW_SHOW); SetForegroundWindow(win);
+    compose();
+    pw_show(win, &scene, (Box){ 0, 0, W, H }, k, (int)wa.x0 + (ww - w) / 2, (int)wa.y0 + (wh - h) / 2);
+    pw_focus(win);
     app_sound(SFX_HOLE);
     app_den_opened();
 }
@@ -502,7 +477,7 @@ void den_tick(float dt) {
     if (open_in > 0 && (open_in -= dt) <= 0) den_open();
     if (!win) return;
     clock += dt; caret += dt; if (changed_t > 0) changed_t -= dt;
-    if (dragging_pet) { POINT p; GetCursorPos(&p); ScreenToClient(win, &p); room.cx = p.x / (float)k; room.cy = p.y / (float)k; }
+    if (dragging_pet) { float px, py; int wx, wy; plat_cursor(&px, &py); pw_pos(win, &wx, &wy); room.cx = (px - wx) / (float)k; room.cy = (py - wy) / (float)k; }
     else { room.cx = mx < 0 ? -999 : mx; room.cy = my < 0 ? -999 : my; }
     pet_tick(&tenant, &room, dt);
     if (!tenant.hidden && tenant.act == A_AWAY) tenant.hidden = true;
