@@ -48,6 +48,14 @@ function run(argv) {
     mouse($.kCGEventLeftMouseUp, p);
     return s + ' -> ' + pt(p);
   }
+  case 'carry': {                                   // pick him up, carry him to (x, y), hold still, let go
+    var w = biggest(3); if (!w) return 'missing';
+    var p = on(w, 0.6), s = pt(p), dx = (n[0] - p.x) / 20, dy = (n[1] - p.y) / 20;
+    mouse($.kCGEventMouseMoved, p); delay(0.15); mouse($.kCGEventLeftMouseDown, p); delay(0.05);
+    for (var i = 0; i < 20; i++) { p = { x: p.x + dx, y: p.y + dy }; mouse($.kCGEventLeftMouseDragged, p); delay(0.03); }
+    delay(0.4); mouse($.kCGEventLeftMouseUp, p);       // no speed left: he drops straight down
+    return s + ' -> ' + pt(p);
+  }
   case 'den': {                                     // click | right at art pixel (x, y) of the burrow
     var w = find(0); if (!w) return 'missing';
     var k = w.w / 400, p = { x: w.x + (n[0] + 0.5) * k, y: w.y + (n[1] + 0.5) * k };

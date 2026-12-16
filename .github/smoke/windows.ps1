@@ -18,6 +18,11 @@ public static class U {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
     public static IntPtr FindClass(string c) { return FindWindow(c, null); }   // PowerShell would turn a null title into ""
+    public static IntPtr FindTitle(string t) { return FindWindow(null, t); }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int n);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    public static int FrameTop(IntPtr h) { RECT r; if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r); return r.T; }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     struct RECT { public int L, T, R, B; }
     public class Win { public string Cls; public int X, Y, W, H; public override string ToString() { return Cls + "@" + X + "," + Y + " " + W + "x" + H; } }
@@ -128,7 +133,35 @@ foreach ($f in 0.6, 0.75, 0.5) {
 Check 'dragging and flinging moves him' { $moved }
 Snap 5-thrown
 Check 'still running after being thrown' { -not $P.HasExited }
-Start-Sleep 4
+# ---- standing on a window, riding it, falling off ------------------------------
+# A window from another process at (250, 300), 600 x 300. Its top edge is a ledge.
+$form = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "ledge"; $f.StartPosition = "Manual"; ' +
+        '$f.Left = 250; $f.Top = 300; $f.Width = 600; $f.Height = 300; [Windows.Forms.Application]::Run($f)'
+$LP = Start-Process powershell -ArgumentList '-NoProfile', '-Command', $form -PassThru
+[void](Within 15 { [U]::FindTitle('ledge') -ne [IntPtr]::Zero }); Start-Sleep 2
+$lw = [U]::FindTitle('ledge')
+function Feet { $w = Him; if ($w) { $w.Y + $w.H } else { -1 } }
+function Near($Top) { [math]::Abs((Feet) - $Top) -le 14 }
+$top = [U]::FrameTop($lw)
+$at = OnHim 0.6
+if ($at) {
+    [U]::Move($at[0], $at[1]); Start-Sleep -Milliseconds 150; [U]::Down(); Start-Sleep -Milliseconds 50
+    $dx = (550 - $at[0]) / 20; $dy = (180 - $at[1]) / 20
+    for ($i = 1; $i -le 20; $i++) { [U]::Move([int]($at[0] + $dx * $i), [int]($at[1] + $dy * $i)); Start-Sleep -Milliseconds 30 }
+    Start-Sleep -Milliseconds 400; [U]::Up()               # no speed left: he drops straight down
+}
+Check 'dropped over a window, he lands on its top' { Within 5 { Near $top } }
+Write-Host "::notice::$Label`: on a window: feet at $(Feet), its top at $top; $((Wins) -join '; ')"
+Snap 6-on-window
+[void][U]::MoveWindow($lw, 330, 400, 600, 300, $true); $top = [U]::FrameTop($lw)
+Check 'he rides the window when it moves' { Within 3 { Near $top } }
+Write-Host "::notice::$Label`: riding: feet at $(Feet), its top at $top"
+Snap 7-riding
+[void][U]::ShowWindow($lw, 6)                              # minimise
+Check 'he falls off when the window is minimised' { Within 6 { (Feet) -gt ($top + 100) } }
+Write-Host "::notice::$Label`: after minimising: feet at $(Feet)"
+Stop-Process -Id $LP.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep 3
 $msg = [U]::FindClass('TomcooneryMsg')
 Write-Host "  message window: $msg"
 [void][U]::PostMessage($msg, 0x8001, [IntPtr]1, [IntPtr]0x0202)  # the tray icon, clicked

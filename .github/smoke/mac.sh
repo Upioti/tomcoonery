@@ -28,6 +28,7 @@ sw_vers; system_profiler SPDisplaysDataType 2>/dev/null | grep -i resolution
 lipo -info "$BIN"
 check "code signature is valid" codesign --verify "$PWD/Tomcoonery.app"
 swiftc -O .github/smoke/audio.swift -o audiowatch 2>/dev/null || echo "audio watcher did not build"
+swiftc -O .github/smoke/ledge.swift -o ledgewin 2>/dev/null || echo "window helper did not build"
 rm -rf "$HOME/Library/Application Support/Tomcoonery" "$AGENT"
 
 # ---- first launch: he shows you around the burrow ----------------------------
@@ -88,7 +89,31 @@ done
 check "dragging and flinging moves him" eq $MOVED yes
 snap 5-thrown
 check "still running after being thrown" alive
-sleep 4
+# ---- standing on a window, riding it, falling off ------------------------------
+# A window from another app at (250, 300), 600 x 300. Its top edge is a ledge.
+if [ -x ./ledgewin ]; then
+  rm -f ledge.in; mkfifo ledge.in
+  ./ledgewin 250 300 600 300 < ledge.in > /dev/null 2>&1 & LW=$!
+  exec 7> ledge.in; sleep 3
+  feet() { drive list | jq '[.[] | select(.layer == 3)] | max_by(.w * .h) | .y + .h'; }
+  midx() { drive list | jq '[.[] | select(.layer == 3)] | max_by(.w * .h) | .x + .w / 2'; }
+  near() { [ "$(jq -n "(($(feet)) - $1) | fabs <= 14" 2>/dev/null)" = true ]; }
+  note "carry: $(drive carry 550 180)"
+  check "dropped over a window, he lands on its top" within 5 near 300
+  note "feet at $(feet), window top at 300; middle at $(midx)"
+  snap 6-on-window
+  X0=$(midx); echo "move 330 400 600 300" >&7
+  check "he rides the window when it moves" within 3 near 400
+  note "feet at $(feet), window top at 400; middle from $X0 to $(midx)"
+  snap 7-riding
+  echo "mini" >&7
+  check "he falls off when the window is minimised" within 6 eval '[ "$(jq -n "$(feet) > 500")" = true ]'
+  note "feet at $(feet) after minimising"
+  echo "quit" >&7; exec 7>&-; wait $LW 2>/dev/null
+else
+  check "the window helper built" false
+fi
+sleep 3
 note "status click at $(drive status click)"
 check "clicking the menu bar icon opens the burrow" within 3 has 0
 drive den 11 120 > /dev/null; drive key 53 > /dev/null; within 3 gone 0   # a click on the earth gives it the keyboard
