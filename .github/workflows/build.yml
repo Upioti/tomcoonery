@@ -65,6 +65,42 @@ jobs:
           screencapture -x screen2.png || true
           echo "$W2" | grep -q "layer 3 " || echo "::error::No floating window: he did not come out"
 
+          # poke him: right-click should bring up his menu card (pop-up level, 101), Esc should put it away.
+          # Synthetic input may be refused by the runner's privacy settings; then this only reports.
+          post() {   # post move|right|click|esc [x y]; with no x y, the point is on him, found right then
+            osascript -l JavaScript -e "
+              ObjC.import('CoreGraphics');
+              var what = '$1', p = { x: ${2:-0}, y: ${3:-0} };
+              if ('${2:-}' == '') {
+                var list = ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0));
+                for (var i = 0; i < list.count; i++) {
+                  var d = list.objectAtIndex(i);
+                  if (ObjC.unwrap(d.objectForKey('kCGWindowOwnerName')) != 'Tomcoonery' || ObjC.unwrap(d.objectForKey('kCGWindowLayer')) != 3) continue;
+                  var b = d.objectForKey('kCGWindowBounds');
+                  p = { x: ObjC.unwrap(b.objectForKey('X')) + ObjC.unwrap(b.objectForKey('Width')) / 2, y: ObjC.unwrap(b.objectForKey('Y')) + ObjC.unwrap(b.objectForKey('Height')) * 0.75 };
+                }
+              }
+              function mouse(type, button) { \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, type, p, button)); }
+              function key(code, down) { \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateKeyboardEvent(null, code, down)); }
+              if (what == 'move') mouse(\$.kCGEventMouseMoved, 0);
+              if (what == 'right') { mouse(\$.kCGEventMouseMoved, 0); delay(0.15); mouse(\$.kCGEventRightMouseDown, 1); delay(0.08); mouse(\$.kCGEventRightMouseUp, 1); }
+              if (what == 'click') { mouse(\$.kCGEventLeftMouseDown, 0); delay(0.08); mouse(\$.kCGEventLeftMouseUp, 0); }
+              if (what == 'esc') { key(53, true); key(53, false); }
+              Math.round(p.x) + ',' + Math.round(p.y)" 2>&1 || true
+          }
+          AT=$(post right); sleep 1.5
+          W4=$(ours); echo "::notice::After right-clicking him at $AT: $W4"
+          screencapture -x screen-menu.png || true
+          if echo "$W4" | grep -q "layer 101 "; then
+            echo "::notice::His menu opened"
+            post esc 0 0 > /dev/null; sleep 1; W5=$(ours); echo "::notice::After Esc: $W5"
+            echo "$W5" | grep -q "layer 101 " && echo "::warning::The menu did not take the keyboard (Esc left it open)"
+            post right > /dev/null; sleep 1.5; post click 40 300 > /dev/null; sleep 1; W6=$(ours); echo "::notice::After clicking elsewhere: $W6"
+            echo "$W6" | grep -q "layer 101 " && echo "::warning::Clicking elsewhere left the menu open"
+          else
+            echo "::warning::No menu after a synthetic right-click (input may be blocked on this runner)"
+          fi
+
           # a third copy only opens the burrow in the one already running
           $BIN > run3.log 2>&1 & P3=$!
           sleep 4
