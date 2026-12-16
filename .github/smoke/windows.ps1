@@ -142,6 +142,7 @@ Den 11 120; Keys 0x1B                                 # a click on the earth giv
 [void](Within 3 { -not (Has 'TomcooneryBurrow') }); Start-Sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
+[void](Within 15 { Has 'TomcooneryLayer*' }); Start-Sleep 2           # he climbs back out of his hole first
 Write-Host "::notice::$Label`: before Goodbye: $((Wins) -join '; ')"
 $opened = OpenMenu
 Write-Host "::notice::$Label`: menu opened for Goodbye: $opened; $((Wins) -join '; ')"

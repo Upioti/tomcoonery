@@ -101,6 +101,7 @@ check "a second copy opens the burrow in the first" within 3 has 0
 drive den 11 120 > /dev/null; drive key 53 > /dev/null; within 3 gone 0; sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
+within 15 has 3; sleep 2                                # he climbs back out of his hole first
 menu
 drive key 126 36 > /dev/null                            # Up from nothing lands on Goodbye
 check "Goodbye quits the app" within 10 dead
