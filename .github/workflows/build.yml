@@ -32,27 +32,49 @@ jobs:
         run: |
           lipo -info Tomcoonery.app/Contents/MacOS/Tomcoonery
           codesign --verify --verbose Tomcoonery.app
-          ./Tomcoonery.app/Contents/MacOS/Tomcoonery > run.log 2>&1 &
-          PID=$!
+          ours() {   # Tomcoonery's windows on screen, as the window server sees them
+            osascript -l JavaScript -e '
+              ObjC.import("CoreGraphics");
+              var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
+              var out = [];
+              for (var i = 0; i < list.count; i++) {
+                var d = list.objectAtIndex(i);
+                if (ObjC.unwrap(d.objectForKey("kCGWindowOwnerName")) != "Tomcoonery") continue;
+                var b = d.objectForKey("kCGWindowBounds");
+                out.push("layer " + ObjC.unwrap(d.objectForKey("kCGWindowLayer")) + " at " + ObjC.unwrap(b.objectForKey("X")) + "," + ObjC.unwrap(b.objectForKey("Y")) +
+                         " size " + ObjC.unwrap(b.objectForKey("Width")) + "x" + ObjC.unwrap(b.objectForKey("Height")));
+              }
+              out.join("; ")' 2>&1 || true
+          }
+          BIN=./Tomcoonery.app/Contents/MacOS/Tomcoonery
+
+          # first launch: he shows you the burrow
+          $BIN > run1.log 2>&1 & PID=$!
           sleep 12
-          if ! kill -0 $PID 2>/dev/null; then echo "::error::Tomcoonery exited early"; cat run.log; exit 1; fi
-          WINDOWS=$(osascript -l JavaScript -e '
-            ObjC.import("CoreGraphics");
-            var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
-            var out = [];
-            for (var i = 0; i < list.count; i++) {
-              var d = list.objectAtIndex(i);
-              if (ObjC.unwrap(d.objectForKey("kCGWindowOwnerName")) != "Tomcoonery") continue;
-              var b = d.objectForKey("kCGWindowBounds");
-              out.push("layer " + ObjC.unwrap(d.objectForKey("kCGWindowLayer")) + " at " + ObjC.unwrap(b.objectForKey("X")) + "," + ObjC.unwrap(b.objectForKey("Y")) +
-                       " size " + ObjC.unwrap(b.objectForKey("Width")) + "x" + ObjC.unwrap(b.objectForKey("Height")));
-            }
-            out.join("; ")' 2>&1 || true)
-          echo "::notice::Tomcoonery windows on screen: ${WINDOWS:-none}"
+          kill -0 $PID 2>/dev/null || { echo "::error::Tomcoonery exited early on first launch"; cat run1.log; exit 1; }
+          echo "::notice::First launch, windows: $(ours)"
           echo "::notice::Saved settings: $(tr '\n' ' ' < "$HOME/Library/Application Support/Tomcoonery/raccoon.ini" 2>/dev/null | cut -c1-200)"
-          screencapture -x screen.png || true
+          screencapture -x screen1.png || true
+          kill $PID; sleep 2
+
+          # second launch: straight out onto the desktop
+          $BIN > run2.log 2>&1 & PID=$!
+          sleep 10
+          kill -0 $PID 2>/dev/null || { echo "::error::Tomcoonery exited early on second launch"; cat run2.log; exit 1; }
+          W2=$(ours); echo "::notice::Second launch, windows: $W2"
+          screencapture -x screen2.png || true
+          echo "$W2" | grep -q "layer 3 " || echo "::error::No floating window: he did not come out"
+
+          # a third copy only opens the burrow in the one already running
+          $BIN > run3.log 2>&1 & P3=$!
+          sleep 4
+          if kill -0 $P3 2>/dev/null; then echo "::error::A second copy kept running"; kill $P3; fi
+          W3=$(ours); echo "::notice::After a second copy, windows: $W3"
+          echo "$W3" | grep -q "layer 0 " || echo "::error::The burrow did not open"
+          screencapture -x screen3.png || true
           kill $PID
-          if [ -s run.log ]; then echo "::warning::Console output: $(head -c 400 run.log | tr '\n' ' ')"; fi
+          for f in run1.log run2.log run3.log; do [ -s $f ] && echo "::warning::$f: $(head -c 400 $f | tr '\n' ' ')"; done
+          true
       - name: Package
         run: ditto -c -k --keepParent Tomcoonery.app Tomcoonery-mac.zip
       - uses: actions/upload-artifact@v4
@@ -60,7 +82,7 @@ jobs:
           name: Tomcoonery-${{ matrix.os }}
           path: |
             Tomcoonery-mac.zip
-            screen.png
+            screen*.png
 
   windows:
     runs-on: ubuntu-latest
