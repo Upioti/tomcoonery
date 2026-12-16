@@ -68,7 +68,7 @@ function Snap($Name) {
 }
 
 Quit
-Write-Host "  Run key exists: $(Test-Path $Run)"
+Write-Host "::notice::$Label`: the Run key exists before the test: $(Test-Path $Run)"
 Remove-Item "$env:APPDATA\Tomcoonery" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty $Run -Name Tomcoonery -ErrorAction SilentlyContinue
 
@@ -142,8 +142,11 @@ Den 11 120; Keys 0x1B                                 # a click on the earth giv
 [void](Within 3 { -not (Has 'TomcooneryBurrow') }); Start-Sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
-[void](OpenMenu)
+Write-Host "::notice::$Label`: before Goodbye: $((Wins) -join '; ')"
+$opened = OpenMenu
+Write-Host "::notice::$Label`: menu opened for Goodbye: $opened; $((Wins) -join '; ')"
 Keys 0x26, 0x0D                                        # Up from nothing lands on Goodbye
+Start-Sleep 1; Write-Host "::notice::$Label`: a second after Goodbye: exited=$($P.HasExited); $((Wins) -join '; ')"
 Check 'Goodbye quits the app' { Within 10 { $P.HasExited } }
 Check 'his settings survive quitting' { (IniValue name) -eq 'cab' }
 

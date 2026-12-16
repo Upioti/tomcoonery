@@ -300,7 +300,7 @@ bool autostart_get(void) {
 }
 void autostart_set(bool on) {
     HKEY k;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &k) != ERROR_SUCCESS) return;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, 0, 0, KEY_SET_VALUE, 0, &k, 0) != ERROR_SUCCESS) return;   // a fresh profile may not have it yet
     if (on) {
         wchar_t exe[MAX_PATH], cmd[MAX_PATH + 4];
         GetModuleFileNameW(0, exe, MAX_PATH);
