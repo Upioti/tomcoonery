@@ -142,7 +142,9 @@ $LP = Start-Process notepad -PassThru
 $lw = $LP.MainWindowHandle
 Write-Host "::notice::$Label`: window to stand on: $lw, top $([U]::FrameTop($lw))"
 function Feet { $w = Him; if ($w) { $w.Y + $w.H } else { -1 } }
-function Near($Top) { [math]::Abs((Feet) - $Top) -le 14 }
+# On the edge: his feet on it, or (fishing, say) his picture straddling it with something hanging below.
+function Near($Top) { $w = Him; if (-not $w) { return $false }; $b = $w.Y + $w.H; ([math]::Abs($b - $Top) -le 14) -or ($w.Y -lt $Top - 20 -and $b -gt $Top + 20 -and $b -lt $Top + 160) }
+function Below($Top) { $w = Him; $w -and $w.Y -gt $Top }
 $top = [U]::FrameTop($lw)
 $at = OnHim 0.6
 if ($at) {
@@ -160,7 +162,7 @@ Check 'he rides the window when it moves' { Within 4 { Near $top } }
 Write-Host "::notice::$Label`: riding: feet at $(Feet), its top at $top"
 Snap 7-riding
 [void][U]::ShowWindow($lw, 6)                              # minimise
-Check 'he falls off when the window is minimised' { Within 6 { (Feet) -gt ($top + 100) } }
+Check 'he falls off when the window is minimised' { Within 6 { Below $top } }
 Write-Host "::notice::$Label`: after minimising: feet at $(Feet)"
 Stop-Process -Id $LP.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 3

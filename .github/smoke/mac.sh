@@ -98,7 +98,10 @@ if [ -x ./ledgewin ]; then
   exec 7> ledge.in; sleep 3
   feet() { drive list | jq '[.[] | select(.layer == 3)] | max_by(.w * .h) | .y + .h'; }
   midx() { drive list | jq '[.[] | select(.layer == 3)] | max_by(.w * .h) | .x + .w / 2'; }
-  near() { [ "$(jq -n "(($(feet)) - $1) | fabs <= 14" 2>/dev/null)" = true ]; }
+  him() { drive list | jq -c '[.[] | select(.layer == 3)] | max_by(.w * .h)'; }
+  # on the edge: his feet on it, or (fishing, say) his picture straddling it with something hanging below
+  near() { [ "$(him | jq --argjson t "$1" '(.y + .h) as $b | (($b - $t) | fabs) <= 14 or (.y < $t - 20 and $b > $t + 20 and $b < $t + 160)' 2>/dev/null)" = true ]; }
+  below() { [ "$(him | jq --argjson t "$1" '.y > $t' 2>/dev/null)" = true ]; }
   note "carry: $(drive carry 550 180)"
   check "dropped over a window, he lands on its top" within 5 near 300
   note "feet at $(feet), window top at 300; middle at $(midx)"
@@ -108,7 +111,7 @@ if [ -x ./ledgewin ]; then
   note "feet at $(feet), window top at 400; middle from $X0 to $(midx)"
   snap 7-riding
   echo "mini" >&7
-  check "he falls off when the window is minimised" within 6 eval '[ "$(jq -n "$(feet) > 500")" = true ]'
+  check "he falls off when the window is minimised" within 6 below 400
   note "feet at $(feet) after minimising"
   echo "quit" >&7; exec 7>&-; wait $LW 2>/dev/null
 else
