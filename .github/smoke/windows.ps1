@@ -54,6 +54,7 @@ function Check($Name, [scriptblock] $Test) {
     $ok = $false; try { $ok = [bool](& $Test) } catch {}
     $script:Results += [pscustomobject]@{ Name = $Name; Ok = $ok }
     Write-Host ("{0} {1}" -f ($(if ($ok) { 'PASS' } else { 'FAIL' })), $Name)
+    if (-not $ok) { Write-Host "::warning::$Label`: '$Name' failed; his windows then: $((Wins) -join '; ')" }
 }
 function Within($Secs, [scriptblock] $Test) { $end = (Get-Date).AddSeconds($Secs); do { if (& $Test) { return $true }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $end); return $false }
 function Wins { [U]::Visible([uint32]$script:P.Id) }
@@ -135,11 +136,10 @@ Snap 5-thrown
 Check 'still running after being thrown' { -not $P.HasExited }
 # ---- standing on a window, riding it, falling off ------------------------------
 # A window from another process at (250, 300), 600 x 300. Its top edge is a ledge.
-$form = 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "ledge"; $f.StartPosition = "Manual"; ' +
-        '$f.Left = 250; $f.Top = 300; $f.Width = 600; $f.Height = 300; [Windows.Forms.Application]::Run($f)'
-$LP = Start-Process powershell -ArgumentList '-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($form)) -PassThru   # no quoting to lose
-[void](Within 15 { [U]::FindTitle('ledge') -ne [IntPtr]::Zero }); Start-Sleep 2
-$lw = [U]::FindTitle('ledge')
+$LP = Start-Process notepad -PassThru
+[void](Within 15 { $LP.Refresh(); $LP.MainWindowHandle -ne [IntPtr]::Zero }); Start-Sleep 1
+[void][U]::MoveWindow($LP.MainWindowHandle, 250, 300, 600, 300, $true); Start-Sleep 1
+$lw = $LP.MainWindowHandle
 Write-Host "::notice::$Label`: window to stand on: $lw, top $([U]::FrameTop($lw))"
 function Feet { $w = Him; if ($w) { $w.Y + $w.H } else { -1 } }
 function Near($Top) { [math]::Abs((Feet) - $Top) -le 14 }
@@ -154,8 +154,9 @@ if ($at) {
 Check 'dropped over a window, he lands on its top' { Within 5 { Near $top } }
 Write-Host "::notice::$Label`: on a window: feet at $(Feet), its top at $top; $((Wins) -join '; ')"
 Snap 6-on-window
-[void][U]::MoveWindow($lw, 330, 400, 600, 300, $true); $top = [U]::FrameTop($lw)
-Check 'he rides the window when it moves' { Within 3 { Near $top } }
+for ($i = 1; $i -le 90; $i++) { [void][U]::MoveWindow($lw, 250 + [int](80 * $i / 90), 300 + [int](100 * $i / 90), 600, 300, $true); Start-Sleep -Milliseconds 16 }   # gently: a jerk throws him
+$top = [U]::FrameTop($lw)
+Check 'he rides the window when it moves' { Within 4 { Near $top } }
 Write-Host "::notice::$Label`: riding: feet at $(Feet), its top at $top"
 Snap 7-riding
 [void][U]::ShowWindow($lw, 6)                              # minimise

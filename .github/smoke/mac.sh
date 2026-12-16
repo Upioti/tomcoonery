@@ -14,7 +14,7 @@ count() { drive list | jq "[.[] | select(.layer == $1)] | length" 2>/dev/null ||
 has() { [ "$(count "$1")" -gt 0 ]; }
 gone() { [ "$(count "$1")" -eq 0 ]; }
 ini() { grep "^$1=" "$INI" 2>/dev/null | cut -d= -f2; }
-check() { local name=$1; shift; if "$@"; then PASSED+=("$name"); echo "PASS $name"; else FAILED+=("$name"); echo "::error::FAIL $name"; fi; }
+check() { local name=$1; shift; if "$@"; then PASSED+=("$name"); echo "PASS $name"; else FAILED+=("$name"); echo "::error::FAIL $name (his windows then: $(drive list | tr -d '"'))"; fi; }
 within() { local t=$1; shift; for _ in $(seq 1 $((t * 4))); do "$@" && return 0; sleep 0.25; done; return 1; }   # within <secs> <test...>
 alive() { kill -0 "$PID" 2>/dev/null; }
 dead() { ! kill -0 "$PID" 2>/dev/null; }
@@ -67,14 +67,15 @@ drive key 53 > /dev/null
 check "Esc closes his menu (it has the keyboard)" within 3 gone 101
 menu; drive click 30 400 > /dev/null
 check "clicking elsewhere closes his menu" within 3 gone 101
-menu
+menu; sleep 0.5                                          # let it become the key window
 drive key 125 125 36 > /dev/null                        # Down, Down, Return: the strawberry
 check "tossing a strawberry from the menu" within 3 eval '[ "$(count 3)" -ge 2 ]'
 snap 4-snack
 sleep 9
 if [ -x ./audiowatch ]; then
-  ./audiowatch 3 > audio.txt & AW=$!; sleep 0.3
-  drive him click > /dev/null; wait $AW; HEARD=$(cat audio.txt)
+  ./audiowatch 5 > audio.txt & AW=$!; sleep 0.3
+  for f in 0.6 0.75 0.5; do drive him click $f > /dev/null; sleep 0.8; done   # some points on him are see-through
+  wait $AW; HEARD=$(cat audio.txt)
   note "audio after a boop: $HEARD"
   case $HEARD in heard) check "a boop makes a sound" true ;; no-device) echo "::warning::No audio output device on this runner; sound not checked" ;; *) check "a boop makes a sound" false ;; esac
 fi
@@ -102,8 +103,8 @@ if [ -x ./ledgewin ]; then
   check "dropped over a window, he lands on its top" within 5 near 300
   note "feet at $(feet), window top at 300; middle at $(midx)"
   snap 6-on-window
-  X0=$(midx); echo "move 330 400 600 300" >&7
-  check "he rides the window when it moves" within 3 near 400
+  X0=$(midx); echo "slide 80 100 1.5" >&7               # gently: a sudden jerk throws him, on purpose
+  check "he rides the window when it moves" within 4 near 400
   note "feet at $(feet), window top at 400; middle from $X0 to $(midx)"
   snap 7-riding
   echo "mini" >&7
@@ -127,7 +128,7 @@ drive den 11 120 > /dev/null; drive key 53 > /dev/null; within 3 gone 0; sleep 4
 
 # ---- goodbye -----------------------------------------------------------------
 within 15 has 3; sleep 2                                # he climbs back out of his hole first
-menu
+menu; sleep 0.5
 drive key 126 36 > /dev/null                            # Up from nothing lands on Goodbye
 check "Goodbye quits the app" within 10 dead
 check "his settings survive quitting" eq "$(ini name)" cab
