@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Build Tomcoonery.app
@@ -27,100 +27,20 @@ jobs:
         run: |
           grep -E ': (error|warning): ' build.log | sort -u | head -40 |
             sed -E 's/^([^:]+):([0-9]+):([0-9]+): (error|warning): (.*)$/::\4 file=\1,line=\2,col=\3::\5/' || true
-      - name: Launch it and look for him
-        shell: bash
-        run: |
-          lipo -info Tomcoonery.app/Contents/MacOS/Tomcoonery
-          codesign --verify --verbose Tomcoonery.app
-          ours() {   # Tomcoonery's windows on screen, as the window server sees them
-            osascript -l JavaScript -e '
-              ObjC.import("CoreGraphics");
-              var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
-              var out = [];
-              for (var i = 0; i < list.count; i++) {
-                var d = list.objectAtIndex(i);
-                if (ObjC.unwrap(d.objectForKey("kCGWindowOwnerName")) != "Tomcoonery") continue;
-                var b = d.objectForKey("kCGWindowBounds");
-                out.push("layer " + ObjC.unwrap(d.objectForKey("kCGWindowLayer")) + " at " + ObjC.unwrap(b.objectForKey("X")) + "," + ObjC.unwrap(b.objectForKey("Y")) +
-                         " size " + ObjC.unwrap(b.objectForKey("Width")) + "x" + ObjC.unwrap(b.objectForKey("Height")));
-              }
-              out.join("; ")' 2>&1 || true
-          }
-          BIN=./Tomcoonery.app/Contents/MacOS/Tomcoonery
-
-          # first launch: he shows you the burrow
-          $BIN > run1.log 2>&1 & PID=$!
-          sleep 12
-          kill -0 $PID 2>/dev/null || { echo "::error::Tomcoonery exited early on first launch"; cat run1.log; exit 1; }
-          echo "::notice::First launch, windows: $(ours)"
-          echo "::notice::Saved settings: $(tr '\n' ' ' < "$HOME/Library/Application Support/Tomcoonery/raccoon.ini" 2>/dev/null | cut -c1-200)"
-          screencapture -x screen1.png || true
-          kill $PID; sleep 2
-
-          # second launch: straight out onto the desktop
-          $BIN > run2.log 2>&1 & PID=$!
-          sleep 10
-          kill -0 $PID 2>/dev/null || { echo "::error::Tomcoonery exited early on second launch"; cat run2.log; exit 1; }
-          W2=$(ours); echo "::notice::Second launch, windows: $W2"
-          screencapture -x screen2.png || true
-          echo "$W2" | grep -q "layer 3 " || echo "::error::No floating window: he did not come out"
-
-          # poke him: right-click should bring up his menu card (pop-up level, 101), Esc should put it away.
-          # Synthetic input may be refused by the runner's privacy settings; then this only reports.
-          post() {   # post move|right|click|esc [x y]; with no x y, the point is on him, found right then
-            osascript -l JavaScript -e "
-              ObjC.import('CoreGraphics');
-              var what = '$1', p = { x: ${2:-0}, y: ${3:-0} };
-              if ('${2:-}' == '') {
-                var list = ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0));
-                for (var i = 0; i < list.count; i++) {
-                  var d = list.objectAtIndex(i);
-                  if (ObjC.unwrap(d.objectForKey('kCGWindowOwnerName')) != 'Tomcoonery' || ObjC.unwrap(d.objectForKey('kCGWindowLayer')) != 3) continue;
-                  var b = d.objectForKey('kCGWindowBounds');
-                  p = { x: ObjC.unwrap(b.objectForKey('X')) + ObjC.unwrap(b.objectForKey('Width')) / 2, y: ObjC.unwrap(b.objectForKey('Y')) + ObjC.unwrap(b.objectForKey('Height')) * 0.75 };
-                }
-              }
-              function mouse(type, button) { \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, type, p, button)); }
-              function key(code, down) { \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateKeyboardEvent(null, code, down)); }
-              if (what == 'move') mouse(\$.kCGEventMouseMoved, 0);
-              if (what == 'right') { mouse(\$.kCGEventMouseMoved, 0); delay(0.15); mouse(\$.kCGEventRightMouseDown, 1); delay(0.08); mouse(\$.kCGEventRightMouseUp, 1); }
-              if (what == 'click') { mouse(\$.kCGEventLeftMouseDown, 0); delay(0.08); mouse(\$.kCGEventLeftMouseUp, 0); }
-              if (what == 'esc') { key(53, true); key(53, false); }
-              Math.round(p.x) + ',' + Math.round(p.y)" 2>&1 || true
-          }
-          AT=$(post right); sleep 1.5
-          W4=$(ours); echo "::notice::After right-clicking him at $AT: $W4"
-          screencapture -x screen-menu.png || true
-          if echo "$W4" | grep -q "layer 101 "; then
-            echo "::notice::His menu opened"
-            post esc 0 0 > /dev/null; sleep 1; W5=$(ours); echo "::notice::After Esc: $W5"
-            echo "$W5" | grep -q "layer 101 " && echo "::warning::The menu did not take the keyboard (Esc left it open)"
-            post right > /dev/null; sleep 1.5; post click 40 300 > /dev/null; sleep 1; W6=$(ours); echo "::notice::After clicking elsewhere: $W6"
-            echo "$W6" | grep -q "layer 101 " && echo "::warning::Clicking elsewhere left the menu open"
-          else
-            echo "::warning::No menu after a synthetic right-click (input may be blocked on this runner)"
-          fi
-
-          # a third copy only opens the burrow in the one already running
-          $BIN > run3.log 2>&1 & P3=$!
-          sleep 4
-          if kill -0 $P3 2>/dev/null; then echo "::error::A second copy kept running"; kill $P3; fi
-          W3=$(ours); echo "::notice::After a second copy, windows: $W3"
-          echo "$W3" | grep -q "layer 0 " || echo "::error::The burrow did not open"
-          screencapture -x screen3.png || true
-          kill $PID
-          for f in run1.log run2.log run3.log; do [ -s $f ] && echo "::warning::$f: $(head -c 400 $f | tr '\n' ' ')"; done
-          true
+      - name: Smoke test
+        run: .github/smoke/mac.sh
       - name: Package
+        if: always()
         run: ditto -c -k --keepParent Tomcoonery.app Tomcoonery-mac.zip
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Tomcoonery-${{ matrix.os }}
           path: |
             Tomcoonery-mac.zip
-            screen*.png
+            screen-*.png
 
-  windows:
+  windows-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -138,3 +58,49 @@ jobs:
         with:
           name: Tomcoonery-windows
           path: Tomcoonery.exe
+
+  windows-smoke:
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tomcoonery-windows
+      - name: Fetch the released build to compare against
+        shell: bash
+        run: |
+          url=$(curl -fsSL https://api.github.com/repos/dani-uiu/tomcoonery/releases/latest | jq -r '[.assets[] | select(.name | endswith(".exe"))][0].browser_download_url // empty') || true
+          if [ -n "$url" ] && curl -fsSL -o released.exe "$url"; then echo "Comparing against $url"; else echo "::warning::No released exe to compare against"; fi
+      - name: Smoke test the released build
+        if: hashFiles('released.exe') != ''
+        shell: pwsh
+        run: .github/smoke/windows.ps1 -Exe "$PWD\released.exe" -Label released
+      - name: Smoke test this build
+        shell: pwsh
+        run: .github/smoke/windows.ps1 -Exe "$PWD\Tomcoonery.exe" -Label this
+      - name: Compare
+        shell: pwsh
+        run: |
+          $this = @{}; Get-Content results-this.txt | ForEach-Object { $r = $_ -split "`t"; $this[$r[1]] = $r[0] }
+          $rel = @{}; if (Test-Path results-released.txt) { Get-Content results-released.txt | ForEach-Object { $r = $_ -split "`t"; $rel[$r[1]] = $r[0] } }
+          $lines = @("### Windows smoke test", "| | this build | released |", "|---|---|---|")
+          $bad = 0
+          foreach ($name in $this.Keys | Sort-Object) {
+            $t = $this[$name]; $r = if ($rel.Count) { $rel[$name] } else { '-' }
+            $lines += "| $name | $(if ($t -eq 'PASS') { '✅' } else { '❌' }) | $(if ($r -eq 'PASS') { '✅' } elseif ($r -eq 'FAIL') { '❌' } else { '-' }) |"
+            if ($t -ne 'PASS') { $bad++; Write-Host "::error::FAIL $name$(if ($r -eq 'PASS') { ' (the released build passes this)' })" }
+          }
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
+          $passed = @($this.Values | Where-Object { $_ -eq 'PASS' }).Count
+          $relPassed = @($rel.Values | Where-Object { $_ -eq 'PASS' }).Count
+          Write-Host "::notice::Windows: this build $passed/$($this.Count) passed; released build $relPassed/$($rel.Count). Failed here: $(($this.Keys | Where-Object { $this[$_] -ne 'PASS' }) -join ' | '). Failed on the released build: $(($rel.Keys | Where-Object { $rel[$_] -ne 'PASS' }) -join ' | ')"
+          if ($bad) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-smoke
+          path: |
+            screen-*.png
+            results-*.txt
