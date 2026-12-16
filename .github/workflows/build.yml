@@ -7,7 +7,13 @@ on:
 
 jobs:
   mac:
-    runs-on: macos-latest
+    # Apple silicon and Intel: the app is one universal binary, so each runs its own half.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build Tomcoonery.app
@@ -51,7 +57,7 @@ jobs:
         run: ditto -c -k --keepParent Tomcoonery.app Tomcoonery-mac.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Tomcoonery-mac
+          name: Tomcoonery-${{ matrix.os }}
           path: |
             Tomcoonery-mac.zip
             screen.png
